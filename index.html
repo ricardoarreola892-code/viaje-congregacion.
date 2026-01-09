@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Control de Viaje Pro</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <style>
+        :root {
+            --marino: #153462;
+            --gris-azul: #BAD1C2;
+            --coral: #FFA095;
+            --blanco: #FFFFFF;
+            --gris-claro: #F9FAFB;
+            --text-main: #2D3748;
+            --danger: #E53E3E;
+            --success: #38A169;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--gris-claro);
+            color: var(--text-main);
+            margin: 0; padding: 0; padding-bottom: 100px;
+        }
+
+        header {
+            background: var(--marino);
+            color: white;
+            padding: 30px 20px;
+            border-bottom-left-radius: 25px;
+            border-bottom-right-radius: 25px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+
+        .container { padding: 20px; max-width: 600px; margin: auto; }
+
+        .card {
+            background: var(--blanco);
+            border-radius: 20px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.02);
+            border: 1px solid rgba(0,0,0,0.05);
+            position: relative;
+        }
+
+        .btn-main {
+            background: var(--coral);
+            color: var(--marino);
+            border: none;
+            padding: 14px 20px;
+            border-radius: 12px;
+            font-weight: 700;
+            width: 100%;
+            cursor: pointer;
+            font-size: 15px;
+            transition: all 0.2s;
+        }
+
+        .btn-outline {
+            background: transparent;
+            border: 1px solid #E2E8F0;
+            padding: 8px 12px;
+            border-radius: 10px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .input-group { margin-bottom: 15px; }
+        label { font-size: 12px; font-weight: 600; color: #718096; margin-left: 5px; }
+        
+        input, select {
+            width: 100%;
+            padding: 12px;
+            border-radius: 12px;
+            border: 1px solid #E2E8F0;
+            margin-top: 5px;
+            box-sizing: border-box;
+            font-size: 16px;
+        }
+
+        .tab-bar {
+            position: fixed;
+            bottom: 0; width: 100%;
+            background: var(--blanco);
+            display: flex;
+            justify-content: space-around;
+            padding: 12px 0 30px;
+            border-top: 1px solid #EEE;
+            z-index: 1000;
+        }
+
+        .tab-item {
+            text-align: center; color: #A0AEC0;
+            font-size: 11px; font-weight: 500;
+            cursor: pointer;
+        }
+
+        .tab-item.active { color: var(--marino); font-weight: 800; }
+
+        .view { display: none; }
+        .view.active { display: block; animation: slideUp 0.3s ease-out; }
+
+        .chip {
+            display: inline-flex;
+            align-items: center;
+            background: #EDF2F7;
+            padding: 6px 12px;
+            border-radius: 20px;
+            margin: 4px;
+            font-size: 13px;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 2000;
+            justify-content: center; align-items: center;
+        }
+
+        @keyframes slideUp { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+
+        .summary-val { font-size: 22px; font-weight: 800; color: var(--marino); }
+        .pending-text { color: var(--danger); }
+        .paid-text { color: var(--success); }
+    </style>
+</head>
+<body>
+
+    <div id="view-resumen" class="view active">
+        <header>
+            <p style="margin:0; opacity: 0.8;">Gestión de Viaje</p>
+            <h1 style="margin:5px 0 0 0;">Resumen General</h1>
+        </header>
+        <div class="container">
+            <div class="card" id="global-stats"></div>
+            <button class="btn-main" onclick="exportarExcel()" style="background: #2D3748; color: white; margin-bottom: 20px;">📤 Exportar a Excel</button>
+            <div id="resumen-habitaciones"></div>
+        </div>
+    </div>
+
+    <div id="view-hotel" class="view">
+        <header><h1>Configuración Hotel</h1></header>
+        <div class="container">
+            <div class="card">
+                <h3>Precios por Noche</h3>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                    <div class="input-group"><label>Noches</label><input type="number" id="cfg-noches" onchange="updateCfg()"></div>
+                    <div class="input-group"><label>Sencilla</label><input type="number" id="cfg-sencilla" onchange="updateCfg()"></div>
+                    <div class="input-group"><label>Doble</label><input type="number" id="cfg-doble" onchange="updateCfg()"></div>
+                    <div class="input-group"><label>Triple</label><input type="number" id="cfg-triple" onchange="updateCfg()"></div>
+                </div>
+            </div>
+            <div class="card">
+                <h3>Nueva Habitación</h3>
+                <select id="h-tipo">
+                    <option value="sencilla">Sencilla</option>
+                    <option value="doble">Doble</option>
+                    <option value="triple">Triple</option>
+                </select>
+                <button class="btn-main" onclick="addHab()" style="margin-top:10px;">Crear Habitación</button>
+            </div>
+            <div id="lista-habitaciones"></div>
+        </div>
+    </div>
+
+    <div id="view-camion" class="view">
+        <header><h1>Configuración Camión</h1></header>
+        <div class="container">
+            <div class="card">
+                <div class="input-group"><label>Costo Total del Camión</label><input type="number" id="cam-total"></div>
+                <div class="input-group"><label>Capacidad (Asientos)</label><input type="number" id="cam-asientos"></div>
+                <button class="btn-main" onclick="saveCamion()">Guardar Configuración</button>
+            </div>
+            <div id="lista-pasajeros"></div>
+        </div>
+    </div>
+
+    <div id="view-hermanos" class="view">
+        <header><h1>Hermanos</h1></header>
+        <div class="container">
+            <div class="card">
+                <h3>Registrar Hermano</h3>
+                <input type="text" id="p-nombre" placeholder="Nombre completo">
+                <div style="display:flex; align-items:center; gap:10px; margin: 10px 0;">
+                    <input type="checkbox" id="p-camion" style="width:20px;"> <label>¿Viaja en camión?</label>
+                </div>
+                <button class="btn-main" onclick="addHermano()">Registrar</button>
+            </div>
+            <div id="lista-hermanos"></div>
+        </div>
+    </div>
+
+    <div id="modal-historial" class="modal">
+        <div class="card" style="width:90%; max-width:400px; max-height:80vh; overflow-y:auto;">
+            <h3 id="modal-titulo">Historial</h3>
+            <div id="historial-contenido"></div>
+            <button class="btn-main" onclick="cerrarModal()" style="margin-top:15px; background:#EDF2F7; color:black;">Cerrar</button>
+        </div>
+    </div>
+
+    <nav class="tab-bar">
+        <div class="tab-item active" onclick="showView('view-resumen', this)">📊<br>Resumen</div>
+        <div class="tab-item" onclick="showView('view-hotel', this)">🏨<br>Hotel</div>
+        <div class="tab-item" onclick="showView('view-camion', this)">🚌<br>Camión</div>
+        <div class="tab-item" onclick="showView('view-hermanos', this)">👤<br>Hermanos</div>
+    </nav>
+
+    <script>
+        // CONFIGURACIÓN FIREBASE
+        const firebaseConfig = {
+            apiKey: "AIzaSyCe2caY3Wg9kBSKsXU1_4tSFPQz9VhCYow",
+            authDomain: "viajecongregacion.firebaseapp.com",
+            databaseURL: "https://viajecongregacion-default-rtdb.firebaseio.com",
+            projectId: "viajecongregacion",
+            storageBucket: "viajecongregacion.firebasestorage.app",
+            messagingSenderId: "517098495072",
+            appId: "1:517098495072:web:86882085e92e5929a53705"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        // FUNCIONES DE NAVEGACIÓN
+        function showView(viewId, el) {
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            document.getElementById(viewId).classList.add('active');
+            document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
+            el.classList.add('active');
+        }
+
+        // --- FUNCIONES DE HERMANOS ---
+
+        function addHermano() {
+            const nombre = document.getElementById('p-nombre').value;
+            const enCamion = document.getElementById('p-camion').checked;
+            if(!nombre) return;
+            db.ref('viaje/hermanos').push({ nombre, enCamion, abonos: [] });
+            document.getElementById('p-nombre').value = "";
+            document.getElementById('p-camion').checked = false;
+        }
+
+        function editarHermano(id) {
+            db.ref(`viaje/hermanos/${id}`).once('value', snap => {
+                const h = snap.val();
+                const nuevoNombre = prompt("Editar nombre:", h.nombre);
+                if (!nuevoNombre) return;
+
+                const vaCamion = confirm("¿Viaja en camión?");
+                db.ref(`viaje/hermanos/${id}`).update({
+                    nombre: nuevoNombre,
+                    enCamion: vaCamion
+                });
+            });
+        }
+
+        function eliminarHermano(id) {
+            const confirmacion = prompt("Para eliminar escribe BORRAR");
+            if (confirmacion !== "BORRAR") {
+                alert("Cancelado");
+                return;
+            }
+            // Limpieza en habitaciones antes de borrar
+            db.ref('viaje/habitaciones').once('value', snap => {
+                snap.forEach(h => {
+                    const occ = h.val().ocupantes || [];
+                    if (occ.includes(id)) {
+                        const nuevos = occ.filter(o => o !== id);
+                        db.ref(`viaje/habitaciones/${h.key}/ocupantes`).set(nuevos);
+                    }
+                });
+            });
+            db.ref(`viaje/hermanos/${id}`).remove();
+        }
+
+        // --- FUNCIONES DE HOTEL ---
+
+        function addHab() {
+            const tipo = document.getElementById('h-tipo').value;
+            db.ref('viaje/habitaciones').push({ tipo, ocupantes: [] });
+        }
+
+        function updateCfg() {
+            db.ref('viaje/config/hotel').set({
+                noches: parseInt(document.getElementById('cfg-noches').value) || 0,
+                costos: {
+                    sencilla: parseFloat(document.getElementById('cfg-sencilla').value) || 0,
+                    doble: parseFloat(document.getElementById('cfg-doble').value) || 0,
+                    triple: parseFloat(document.getElementById('cfg-triple').value) || 0
+                }
+            });
+        }
+
+        function asignarHab(habId, hermId) {
+            if(!hermId) return;
+            db.ref('viaje/habitaciones').once('value', snap => {
+                const habs = snap.val();
+                for(let id in habs) {
+                    let ocupantes = habs[id].ocupantes || [];
+                    if(ocupantes.includes(hermId)) {
+                        ocupantes = ocupantes.filter(i => i !== hermId);
+                        db.ref(`viaje/habitaciones/${id}/ocupantes`).set(ocupantes);
+                    }
+                }
+                db.ref(`viaje/habitaciones/${habId}/ocupantes`).transaction(curr => {
+                    if(!curr) curr = [];
+                    if(!curr.includes(hermId)) curr.push(hermId);
+                    return curr;
+                });
+            });
+        }
+
+        function quitarDeHabitacion(habId, hermId) {
+            db.ref(`viaje/habitaciones/${habId}/ocupantes`)
+                .transaction(list => list ? list.filter(i => i !== hermId) : []);
+        }
+
+        // --- DINERO Y CAMIÓN ---
+
+        function registrarAbono(hermId) {
+            const monto = parseFloat(prompt("Monto del abono:"));
+            if(!monto || isNaN(monto)) return;
+            const fecha = new Date().toLocaleString('es-MX', { hour12: true });
+            db.ref(`viaje/hermanos/${hermId}/abonos`).push({ monto, fecha });
+        }
+
+        function saveCamion() {
+            db.ref('viaje/config').update({
+                costoCamionTotal: parseFloat(document.getElementById('cam-total').value) || 0,
+                asientosCamion: parseInt(document.getElementById('cam-asientos').value) || 0
+            });
+        }
+
+        function eliminarConSeguridad(ruta) {
+            const confirmacion = prompt("Para eliminar, escribe la palabra BORRAR:");
+            if(confirmacion === "BORRAR") db.ref(ruta).remove();
+        }
+
+        // --- RENDERS ---
+
+        db.ref('viaje').on('value', snap => {
+            const data = snap.val() || {};
+            const herms = data.hermanos || {};
+            const habs = data.habitaciones || {};
+            const config = data.config || {};
+            const cfgH = config.hotel || { noches: 0, costos: {} };
+            const camPrecioIndiv = (config.asientosCamion > 0) ? (config.costoCamionTotal / config.asientosCamion) : 0;
+
+            if(document.activeElement.tagName !== 'INPUT') {
+                document.getElementById('cfg-noches').value = cfgH.noches || 0;
+                document.getElementById('cfg-sencilla').value = cfgH.costos?.sencilla || 0;
+                document.getElementById('cfg-doble').value = cfgH.costos?.doble || 0;
+                document.getElementById('cfg-triple').value = cfgH.costos?.triple || 0;
+                document.getElementById('cam-total').value = config.costoCamionTotal || 0;
+                document.getElementById('cam-asientos').value = config.asientosCamion || 0;
+            }
+
+            renderResumen(data, camPrecioIndiv);
+            renderHabitaciones(habs, herms, cfgH);
+            renderListaHermanos(herms, habs, cfgH, camPrecioIndiv);
+            renderCamionUI(herms, camPrecioIndiv, config.asientosCamion);
+        });
+
+        function renderListaHermanos(herms, habs, cfgH, camIndiv) {
+            const cont = document.getElementById('lista-hermanos');
+            cont.innerHTML = "";
+            for(let id in herms) {
+                const h = herms[id];
+                let costoHotel = 0;
+                for(let habId in habs) {
+                    if(habs[habId].ocupantes?.includes(id)) {
+                        costoHotel = ((cfgH.costos[habs[habId].tipo] || 0) * cfgH.noches) / habs[habId].ocupantes.length;
+                    }
+                }
+                const totalAbonado = Object.values(h.abonos || {}).reduce((a, b) => a + b.monto, 0);
+                const totalDebe = costoHotel + (h.enCamion ? camIndiv : 0);
+                const saldo = totalDebe - totalAbonado;
+
+                cont.innerHTML += `
+                <div class="card">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <b>${h.nombre}</b>
+                        <div style="display:flex; gap:6px;">
+                            <button class="btn-outline" onclick="editarHermano('${id}')">✏️</button>
+                            <button class="btn-outline" onclick="eliminarHermano('${id}')">🗑️</button>
+                        </div>
+                    </div>
+                    <p style="font-size:13px; color: #666;">Debe: $${totalDebe.toFixed(2)} | Pagó: $${totalAbonado.toFixed(2)}</p>
+                    <div class="summary-val ${saldo > 0 ? 'pending-text' : 'paid-text'}">$${saldo.toFixed(2)}</div>
+                    <div style="display:flex; gap:10px; margin-top:10px;">
+                        <button class="btn-main" style="padding:8px" onclick="registrarAbono('${id}')">➕ Abonar</button>
+                        <button class="btn-main" style="padding:8px; background:#EDF2F7; color:black;" onclick="verHistorial('${id}')">📜 Historial</button>
+                    </div>
+                </div>`;
+            }
+        }
+
+        function renderHabitaciones(habs, herms, cfgH) {
+            const cont = document.getElementById('lista-habitaciones');
+            cont.innerHTML = "";
+            for(let id in habs) {
+                const h = habs[id];
+                const totalHab = (cfgH.costos[h.tipo] || 0) * cfgH.noches;
+                const porPersona = h.ocupantes?.length > 0 ? (totalHab / h.ocupantes.length) : totalHab;
+
+                cont.innerHTML += `
+                <div class="card">
+                    <div style="display:flex; justify-content:space-between;">
+                        <span class="chip" style="background:var(--marino); color:white">${h.tipo.toUpperCase()}</span>
+                        <button class="btn-outline" onclick="eliminarConSeguridad('viaje/habitaciones/${id}')">Eliminar Hab.</button>
+                    </div>
+                    <h2 style="margin:10px 0">$${totalHab.toLocaleString()} <small style="font-size:12px; color:#666">($${porPersona.toFixed(2)} c/u)</small></h2>
+                    <div>
+                        ${(h.ocupantes || []).map(oid => `
+                            <span class="chip">
+                                ${herms[oid]?.nombre || 'Cargando...'}
+                                <button onclick="quitarDeHabitacion('${id}','${oid}')" 
+                                    style="border:none;background:none;color:red;margin-left:6px;cursor:pointer;font-weight:bold;">
+                                    ✕
+                                </button>
+                            </span>
+                        `).join('')}
+                    </div>
+                    <select onchange="asignarHab('${id}', this.value)" style="margin-top:10px;">
+                        <option value="">+ Mover/Asignar Hermano</option>
+                        ${Object.keys(herms).map(hid => `<option value="${hid}">${herms[hid].nombre}</option>`).join('')}
+                    </select>
+                </div>`;
+            }
+        }
+
+        function renderCamionUI(herms, camIndiv, asientos) {
+            const pasajeros = Object.values(herms).filter(h => h.enCamion);
+            const cont = document.getElementById('lista-pasajeros');
+            cont.innerHTML = `<h3>Pasajeros: ${pasajeros.length} / ${asientos}</h3>`;
+            pasajeros.forEach(h => {
+                cont.innerHTML += `<div class="chip">${h.nombre}</div>`;
+            });
+        }
+
+        function renderResumen(data, camIndiv) {
+            const herms = data.hermanos || {};
+            const habs = data.habitaciones || {};
+            const cfgH = data.config?.hotel || { noches: 0, costos: {} };
+            let totalGeneralDebe = 0;
+            let totalGeneralPagado = 0;
+
+            for(let id in habs) totalGeneralDebe += (cfgH.costos[habs[id].tipo] || 0) * cfgH.noches;
+            totalGeneralDebe += data.config?.costoCamionTotal || 0;
+
+            for(let id in herms) {
+                const abonos = herms[id].abonos || {};
+                totalGeneralPagado += Object.values(abonos).reduce((a, b) => a + b.monto, 0);
+            }
+
+            document.getElementById('global-stats').innerHTML = `
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; text-align:center;">
+                    <div><small>COSTO TOTAL</small><br><span class="summary-val">$${totalGeneralDebe.toLocaleString()}</span></div>
+                    <div><small>PAGADO</small><br><span class="summary-val paid-text">$${totalGeneralPagado.toLocaleString()}</span></div>
+                </div>
+                <div style="text-align:center; margin-top:20px; padding-top:15px; border-top:1px solid #EEE;">
+                    <small>FALTANTE REAL</small><br>
+                    <span class="summary-val pending-text">$${(totalGeneralDebe - totalGeneralPagado).toLocaleString()}</span>
+                </div>
+            `;
+        }
+
+        function verHistorial(hermId) {
+            db.ref(`viaje/hermanos/${hermId}`).once('value', snap => {
+                const h = snap.val();
+                document.getElementById('modal-titulo').innerText = h.nombre;
+                const abonos = Object.values(h.abonos || {});
+                let html = abonos.length > 0 ? '' : '<p>No hay abonos registrados.</p>';
+                abonos.forEach(a => {
+                    html += `<div style="padding:10px; border-bottom:1px solid #EEE; display:flex; justify-content:space-between;">
+                        <span>$${a.monto.toFixed(2)}</span>
+                        <small style="color:#999">${a.fecha}</small>
+                    </div>`;
+                });
+                document.getElementById('historial-contenido').innerHTML = html;
+                document.getElementById('modal-historial').style.display = 'flex';
+            });
+        }
+
+        function cerrarModal() { document.getElementById('modal-historial').style.display = 'none'; }
+
+        async function exportarExcel() {
+            db.ref('viaje').once('value', snap => {
+                const data = snap.val();
+                const herms = data.hermanos;
+                const habs = data.habitaciones;
+                const config = data.config;
+                const camIndiv = config.costoCamionTotal / config.asientosCamion;
+                const reporte = [];
+                for(let id in herms) {
+                    const h = herms[id];
+                    let costoHotel = 0;
+                    for(let habId in habs) {
+                        if(habs[habId].ocupantes?.includes(id)) {
+                            costoHotel = (config.hotel.costos[habs[habId].tipo] * config.hotel.noches) / habs[habId].ocupantes.length;
+                        }
+                    }
+                    const totalAbonado = Object.values(h.abonos || {}).reduce((a, b) => a + b.monto, 0);
+                    const totalPagar = (h.enCamion ? camIndiv : 0) + costoHotel;
+                    reporte.push({
+                        "Nombre": h.nombre,
+                        "Camión": h.enCamion ? "SÍ" : "NO",
+                        "Costo Camión": h.enCamion ? camIndiv : 0,
+                        "Costo Hotel": costoHotel,
+                        "Total a Pagar": totalPagar,
+                        "Total Abonado": totalAbonado,
+                        "Saldo Pendiente": totalPagar - totalAbonado
+                    });
+                }
+                const ws = XLSX.utils.json_to_sheet(reporte);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "Viaje");
+                XLSX.writeFile(wb, "Reporte_Viaje.xlsx");
+            });
+        }
+    </script>
+</body>
+</html>
